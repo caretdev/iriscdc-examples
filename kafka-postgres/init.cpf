@@ -1,4 +1,5 @@
 [Actions]
+ModifyService:Name=%Service_WebGateway,AutheEnabled=96
 ModifyService:Name=%Service_Mirror,Enabled=1
 
 ConfigMirror:Name=TEST,Member=auto,Primary=auto,Map="primary,backup,drasync",Ordinal=0,ArbiterURL="arbiter:2188"

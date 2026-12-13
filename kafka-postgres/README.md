@@ -15,7 +15,7 @@ only when it commits; rolled-back changes are never published.
 
 * Docker with Compose
 * an IRIS license key that allows mirroring, saved as `iris.key` here (or `IRIS_KEY_FILE=/path/to/iris.key`)
-* `docker login containers.intersystems.com` for the IRIS and arbiter images
+* `docker login containers.intersystems.com` for the IRIS, Web Gateway and arbiter images
 
 ## Run
 
@@ -37,7 +37,11 @@ Look at the result in PostgreSQL (`cdc`/`cdc`, port 5433):
 docker compose exec postgres psql -U cdc cdc -c 'select * from demo_data order by id'
 ```
 
-and in the Kafka UI at http://localhost:8088 (topic `iris.demo_data`).
+in the Kafka UI at http://localhost:8088 (topic `iris.demo_data`), and in the IRIS
+Management Portal of each member, http://localhost:8081/csp/sys/UtilHome.csp (data-a) and
+http://localhost:8082/csp/sys/UtilHome.csp (data-b), user `_SYSTEM`, password `SYS` (demo only).
+The enterprise IRIS image has no web server, so the `Dockerfile` adds the Web Gateway (nginx)
+to it.
 
 Change data in IRIS and watch it arrive:
 
@@ -53,6 +57,7 @@ printf 'set p=##class(Demo.Data).%%OpenId(1) set p.City="Oslo" do p.%%Save()\nki
 | file | purpose |
 |---|---|
 | `docker-compose.yml` | the whole stack |
+| `Dockerfile`, `entrypoint.sh`, `CSP.conf` | IRIS image with the Web Gateway added, and the demo password |
 | `init.cpf` | creates the mirror `TEST` and the mirrored database `DEMO` |
 | `map.yaml` | which global becomes which topic, key and fields |
 | `jdbc-sink.json` | the Debezium JDBC sink connector |
@@ -68,4 +73,7 @@ printf 'set p=##class(Demo.Data).%%OpenId(1) set p.City="Oslo" do p.%%Save()\nki
 * Settings are environment variables of the `iriscdc` service (`CDC_*`) or options of its
   `command`. `IRISCDC_LICENSE` takes a license key; without one, the trial delivers the first
   10,000 change events and then stops delivering (journals are still stored).
+* If the IRIS containers are recreated (for example by `docker compose up` after changing their
+  image), the mirror is created anew and `iriscdc` reports that its saved identity belongs to
+  another mirror. Start over with `docker compose down -v` (the demo keeps no IRIS data in volumes).
 * Clean up with `docker compose down -v`.

@@ -1,10 +1,10 @@
 # IRIS failover mirror -> iriscdc -> Kafka -> Debezium JDBC sink -> Postgres
 #
 # Needs an IRIS license key with mirroring (iris.key next to this file, or IRIS_KEY_FILE=/path)
-# and `docker login containers.intersystems.com` for the IRIS and arbiter images.
+# and `docker login containers.intersystems.com` for the IRIS, Web Gateway and arbiter images.
 
 x-iris: &iris
-  image: containers.intersystems.com/intersystems/iris:latest-em
+  build: .
   environment:
     ISC_CPF_MERGE_FILE: /opt/init.cpf
   depends_on:
@@ -24,12 +24,16 @@ services:
     networks:
       default:
         aliases: [data, data-0]
+    ports:
+      - ${DATA_A_PORT:-8081}:80     # Management Portal: http://localhost:8081/csp/sys/UtilHome.csp
   data-b:
     <<: *iris
     hostname: data-1
     networks:
       default:
         aliases: [data, data-1]
+    ports:
+      - ${DATA_B_PORT:-8082}:80
 
   # The CDC engine: registers as an async reporting member of mirror TEST, stores the
   # journals and publishes the changes of Demo.Data (map.yaml) to Kafka.
