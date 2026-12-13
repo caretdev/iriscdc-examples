@@ -1,0 +1,23 @@
+# Mapping for class Demo.Data, stored in ^Demo.DataD(id) = $lb(%%CLASSNAME, Title, Name, SSN, Company, City)
+# (default SQL storage, DataLocation ^Demo.DataD). Only globals listed here are emitted.
+
+topic_prefix: iris          # topic = <topic_prefix>.<table name>
+name: demo-mirror           # reported in source.name of every message
+schemas: true               # Kafka messages as {schema, payload} (Kafka Connect JSON), needed by the
+                            # Debezium JDBC sink; false = bare payload
+
+tables:
+  - name: demo_data         # topic: iris.demo_data
+    global: Demo.DataD      # without the ^
+    db: ":mirror:TEST:DEMO:"  # optional: only databases whose name contains this text (a mirrored
+                            # database shows as :mirror:<mirror>:<db>:<guid>, others as their directory)
+    key:                    # one entry per subscript, in order; becomes the message key
+      - { name: ID, type: int }
+    fields:                 # $LIST positions, 1-based
+      # pos 1 is %%CLASSNAME ("Demo.Data"), not needed
+      - { name: Title,   pos: 2 }
+      - { name: Name,    pos: 3 }
+      - { name: SSN,     pos: 4 }
+      - { name: Company, pos: 5 }
+      - { name: City,    pos: 6 }
+    # types: string (default) | int | decimal | double | bool | date ($HOROLOG day -> YYYY-MM-DD)

@@ -1,0 +1,124 @@
+# IRIS failover mirror -> iriscdc -> Kafka -> Debezium JDBC sink -> Postgres
+#
+# Needs an IRIS license key with mirroring (iris.key next to this file, or IRIS_KEY_FILE=/path)
+# and `docker login containers.intersystems.com` for the IRIS and arbiter images.
+
+x-iris: &iris
+  image: containers.intersystems.com/intersystems/iris:latest-em
+  environment:
+    ISC_CPF_MERGE_FILE: /opt/init.cpf
+  depends_on:
+    - arbiter
+  volumes:
+    - ./init.cpf:/opt/init.cpf:ro
+    - ${IRIS_KEY_FILE:-./iris.key}:/usr/irissys/mgr/iris.key:ro
+
+services:
+  arbiter:
+    image: containers.intersystems.com/intersystems/arbiter:latest-em
+
+  # Both members answer to the name "data", the sink connects to it and finds the primary.
+  data-a:
+    <<: *iris
+    hostname: data-0
+    networks:
+      default:
+        aliases: [data, data-0]
+  data-b:
+    <<: *iris
+    hostname: data-1
+    networks:
+      default:
+        aliases: [data, data-1]
+
+  # The CDC engine: registers as an async reporting member of mirror TEST, stores the
+  # journals and publishes the changes of Demo.Data (map.yaml) to Kafka.
+  iriscdc:
+    image: caretdev/iriscdc:${IRISCDC_VERSION:-0.1.0-dev}
+    init: true
+    restart: unless-stopped
+    depends_on: [data-a, data-b, kafka]
+    environment:
+      MEMBER_NAME: CDCSINK
+      MEMBER_ADDR: iriscdc
+      CDC_EVENTS: /journals/messages.ndjson
+      CDC_MAP: /etc/iriscdc/map.yaml
+      CDC_KAFKA: kafka:9092
+      CDC_TELEMETRY: on
+    command: [run, data, --mirror, TEST, --listen-host, 0.0.0.0, --out, /journals]
+    volumes:
+      - journals:/journals
+      - ./map.yaml:/etc/iriscdc/map.yaml:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  kafka:
+    image: apache/kafka:3.9.0
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cdc
+      POSTGRES_PASSWORD: cdc
+      POSTGRES_DB: cdc
+    ports:
+      - ${POSTGRES_PORT:-5433}:5432
+
+  connect:
+    image: quay.io/debezium/connect:3.0
+    hostname: connect
+    depends_on: [kafka, postgres]
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: connect
+      CONFIG_STORAGE_TOPIC: connect_configs
+      OFFSET_STORAGE_TOPIC: connect_offsets
+      STATUS_STORAGE_TOPIC: connect_statuses
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+
+  # registers the sink: topic iris.demo_data -> Postgres table demo_data
+  connect-init:
+    image: curlimages/curl:latest
+    depends_on: [connect]
+    restart: "no"
+    volumes:
+      - ./jdbc-sink.json:/jdbc-sink.json:ro
+    entrypoint:
+      - sh
+      - -c
+      - |
+        until curl -sf http://connect:8083/connectors >/dev/null; do sleep 3; done
+        curl -s -X PUT -H 'Content-Type: application/json' --data @/jdbc-sink.json http://connect:8083/connectors/iris-jdbc-sink/config
+
+  # web UI for the topics: http://localhost:8088
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:latest
+    ports:
+      - ${KAFKA_UI_PORT:-8088}:8080
+    depends_on: [kafka]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: iris-cdc
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: debezium
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: http://connect:8083
+      DYNAMIC_CONFIG_ENABLED: "false"
+
+volumes:
+  journals:

@@ -1,0 +1,7 @@
+[Actions]
+ModifyService:Name=%Service_Mirror,Enabled=1
+
+ConfigMirror:Name=TEST,Member=auto,Primary=auto,Map="primary,backup,drasync",Ordinal=0,ArbiterURL="arbiter:2188"
+
+CreateDatabase:Name=DEMO,Directory=/usr/irissys/mgr/demo,ResourceName=%DB_DEMO,MirrorDBName=DEMO
+CreateNamespace:Name=DEMO,Globals=DEMO,Interop=1

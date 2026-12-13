@@ -1,0 +1,13 @@
+{
+  "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+  "tasks.max": "1",
+  "topics": "iris.demo_data",
+  "connection.url": "jdbc:postgresql://postgres:5432/cdc",
+  "connection.username": "cdc",
+  "connection.password": "cdc",
+  "insert.mode": "upsert",
+  "delete.enabled": "true",
+  "primary.key.mode": "record_key",
+  "schema.evolution": "basic",
+  "collection.name.format": "${source.table}"
+}
